@@ -29,10 +29,18 @@ main() {
   prepare "${platform}"
   find_latest_pkg "${platform}"
   if [ "${LOCAL_VER}" = "${LATEST_VER}" ] && [ "${LOCAL_KEYRING_VER}" = "${LATEST_KEYRING_VER}" ]; then
-    echo "No need to update"
+    log "No need to update"
     exit 0
   fi
   ${do_update}
+}
+
+timestamp() {
+  date -u +"%Y-%m-%dT%H:%M:%S.%3NZ"
+}
+
+log() {
+  echo "[$(timestamp)] $*"
 }
 
 deb822() {
@@ -57,28 +65,27 @@ deb822() {
 }
 
 update_deb() {
-  echo "Updating ${SVC_NAME} deb package"
+  log "Updating ${SVC_NAME} deb package"
   export DEBIAN_FRONTEND="noninteractive"
   apt-get -qq update -o Dir::Etc::SourceParts=/dev/null -o APT::Get::List-Cleanup=no -o Dir::Etc::SourceList="$(deb822 src)"
   apt-get -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" -qq install -y --only-upgrade ${SVC_NAME} ${KEYRING_PKG}
 }
 
 update_rpm() {
-  echo "Updating ${SVC_NAME} rpm package"
+  log "Updating ${SVC_NAME} rpm package"
   yum -q -y --disablerepo="*" --enablerepo="${SVC_NAME}" makecache
   yum -q -y update ${SVC_NAME}
 }
 
 check_arch() {
-  echo -n "Checking architecture support..."
+  log "Checking architecture support..."
   if [ "$(uname -m)" != "$ARCH" ]; then
     not_supported
   fi
-  echo "OK"
 }
 
 prepare() {
-  echo "Preparing to check for update"
+  log "Preparing to check for update"
   platform=${1:-}
   [ -z "${platform}" ] && abort "Destination repository is required. Usage: prepare <platform>"
   case "${platform}" in
@@ -97,20 +104,20 @@ prepare() {
   esac
   REPO_HOST=$(echo "${url}" | grep "/" | cut -d"/" -f1-3)
   PKG_PATTERN=$(echo "${url}" | grep "/" | cut -d"/" -f4-)
-  echo "Package Host: ${REPO_HOST}"
-  echo "Package Path: ${PKG_PATTERN}"
+  log "Package Host: ${REPO_HOST}"
+  log "Package Path: ${PKG_PATTERN}"
   if [ -n "${KEYRING_PKG_PATTERN}" ]; then
-    echo "Keyring Path: ${KEYRING_PKG_PATTERN}"
-    echo "Local Keyring:${LOCAL_KEYRING_VER}"
+    log "Keyring Path: ${KEYRING_PKG_PATTERN}"
+    log "Local Keyring:${LOCAL_KEYRING_VER}"
   fi
-  echo "Local Version:${LOCAL_VER}"
+  log "Local Version:${LOCAL_VER}"
 }
 
 find_latest_pkg() {
   platform=${1:-}
   [ -z "${platform}" ] && abort "Destination repository is required. Usage: find_latest_pkg <platform>"
 
-  echo "Checking Latest Version..."
+  log "Checking Latest Version..."
   case "${platform}" in
   rpm)
     repo_tree=$(curl -sSL "${REPO_HOST}")
@@ -121,29 +128,25 @@ find_latest_pkg() {
       keyring_pkgs=$(echo "${repo_tree}" | grep -oP '(?<=Key>'"${KEYRING_PKG_PATTERN}"')[^<]+' | tr ' ' '\n')
       sorted_pkgs=$(echo "${keyring_pkgs}" | sort -V)
       LATEST_KEYRING_VER=$(echo "${sorted_pkgs}" | tail -1 | grep -oP '\d+\.\d+\.\d+')
-      echo "Latest keyring package:${LATEST_KEYRING_VER}"
+      log "Latest keyring package:${LATEST_KEYRING_VER}"
     fi
     ;;
   esac
   files=$(echo "${repo_tree}" | grep -oP '(?<=Key>'"${PKG_PATTERN}"')[^<]+' | tr ' ' '\n')
   sorted_files=$(echo "${files}" | sort -V)
   LATEST_VER=$(echo "${sorted_files}" | tail -1 | grep -oP '\d+\.\d+\.\d+')
-  echo "Latest agent package:${LATEST_VER}"
+  log "Latest agent package:${LATEST_VER}"
 }
 
 not_supported() {
-  cat <<-EOF
-
-	This script does not support the OS/Distribution on this machine.
-	If you feel that this is an error contact support@digitalocean.com
-
-	EOF
+  log "This script does not support the OS/Distribution on this machine."
+  log "If you feel that this is an error contact support@digitalocean.com"
   exit 2
 }
 
 # abort with an error message
 abort() {
-  echo "ERROR: $1" >/dev/stderr
+  log "ERROR: $*" > /dev/stderr
   exit 1
 }
 
