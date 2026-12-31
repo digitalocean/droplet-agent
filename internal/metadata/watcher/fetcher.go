@@ -7,30 +7,39 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/digitalocean/droplet-agent/internal/metadata"
 )
+
+// metadataFetchTimeout is how long a single metadata request may take
+const metadataFetchTimeout = 10 * time.Second
 
 type metadataFetcher interface {
 	fetchMetadata() (*metadata.Metadata, error)
 }
 
 func newMetadataFetcher() metadataFetcher {
-	return &metadataFetcherImpl{}
+	return &metadataFetcherImpl{client: &http.Client{Timeout: metadataFetchTimeout}}
 }
 
 type metadataFetcherImpl struct {
+	client *http.Client
 }
 
 func (m *metadataFetcherImpl) fetchMetadata() (*metadata.Metadata, error) {
 	metadataURL := fmt.Sprintf("%s/v1.json", metadata.BaseURL)
-	metaResp, err := http.Get(metadataURL) //nolint:gosec
+	metaResp, err := m.client.Get(metadataURL)
 	if err != nil {
 		return nil, fmt.Errorf("%w:%v", ErrFetchMetadataFailed, err)
 	}
 	defer func() {
 		_ = metaResp.Body.Close()
 	}()
+
+	if metaResp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%w: metadata returned status code: %d", ErrFetchMetadataFailed, metaResp.StatusCode)
+	}
 
 	metadataRaw, err := io.ReadAll(metaResp.Body)
 	if err != nil {
